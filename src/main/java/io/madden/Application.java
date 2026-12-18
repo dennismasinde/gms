@@ -2,13 +2,15 @@ package io.madden;
 
 import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.page.AppShellConfigurator;
+import com.vaadin.flow.component.page.ColorScheme;
 import com.vaadin.flow.component.page.Push;
-import com.vaadin.flow.theme.aura.Aura;
+import com.vaadin.flow.theme.lumo.Lumo;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-@StyleSheet(value = Aura.STYLESHEET, layer = "aura")
+@StyleSheet(Lumo.STYLESHEET)
+@ColorScheme(ColorScheme.Value.DARK)
 @StyleSheet("styles.css") // Your custom styles
 @Push
 public class Application implements AppShellConfigurator {
