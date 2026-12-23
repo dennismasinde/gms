@@ -10,16 +10,18 @@ final class Charts {
 
     static Html bars(List<String> labels, List<Long> values) {
         long max = Math.max(1, values.stream().mapToLong(Long::longValue).max().orElse(1));
-        var sb = new StringBuilder("<div class=\"gms-chart\"><svg viewBox=\"0 0 360 160\" role=\"img\" aria-label=\"Revenue by month\">");
+        var sb = new StringBuilder("<div class=\"gms-chart\"><svg viewBox=\"0 0 720 180\" role=\"img\" aria-label=\"Revenue by month\">");
+        sb.append("<line x1=\"20\" y1=\"140\" x2=\"700\" y2=\"140\" stroke=\"#2b313b\"/>");
         for (int i = 0; i < values.size(); i++) {
             long v = values.get(i);
-            int x = 12 + i * 58, h = (int) Math.round(v * 110.0 / max), y = 125 - h;
+            int x = 40 + i * 110, h = (int) Math.round(v * 115.0 / max), y = 140 - h;
             sb.append(String.format(Locale.ROOT,
-                    "<rect x=\"%d\" y=\"%d\" width=\"40\" height=\"%d\" rx=\"4\" fill=\"#d9b25f\"><title>KES %,d</title></rect>", x, y, h, v));
+                    "<rect x=\"%d\" y=\"%d\" width=\"70\" height=\"%d\" rx=\"5\" fill=\"#d9b25f\"><title>KES %,d</title></rect>", x, y, h, v));
             sb.append(String.format(Locale.ROOT,
-                    "<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" font-size=\"10\" fill=\"#e8eaed\">%s</text>", x + 20, y - 4, v >= 1000 ? String.format(Locale.ROOT, "%.1fk", v / 1000.0) : String.valueOf(v)));
+                    "<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" font-size=\"13\" fill=\"#e8eaed\">%s</text>", x + 35, y - 6,
+                    v >= 1000 ? String.format(Locale.ROOT, "%.1fk", v / 1000.0) : String.valueOf(v)));
             sb.append(String.format(Locale.ROOT,
-                    "<text x=\"%d\" y=\"146\" text-anchor=\"middle\" font-size=\"11\" fill=\"#8d95a1\">%s</text>", x + 20, labels.get(i)));
+                    "<text x=\"%d\" y=\"166\" text-anchor=\"middle\" font-size=\"13\" fill=\"#8d95a1\">%s</text>", x + 35, labels.get(i)));
         }
         return new Html(sb.append("</svg></div>").toString());
     }

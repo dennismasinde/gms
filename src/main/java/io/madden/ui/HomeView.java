@@ -1,7 +1,9 @@
 package io.madden.ui;
 
 import com.vaadin.flow.component.AttachEvent;
-import com.vaadin.flow.component.html.*;
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.Image;
+import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterObserver;
@@ -17,7 +19,15 @@ public class HomeView extends VerticalLayout implements BeforeEnterObserver {
 
     public HomeView(CurrentRole current, @Value("${google.client-id:}") String clientId) {
         this.current = current; this.clientId = clientId;
-        add(new H2("Sign in"), clientId.isBlank() ? new Paragraph("Set GOOGLE_CLIENT_ID and restart.") : button);
+        setAlignItems(Alignment.CENTER);
+        setJustifyContentMode(JustifyContentMode.CENTER);
+        setHeight("100vh");
+        var logo = new Image("/images/logo.png", "The Arena");
+        logo.setWidth("min(70vw, 15rem)");
+        var intro = new Paragraph("Sign in with your Google account to continue.");
+        intro.getStyle().set("color", "var(--gms-muted)").set("text-align", "center");
+        button.getStyle().set("display", "flex").set("justify-content", "center");
+        add(logo, intro, clientId.isBlank() ? new Paragraph("Set GOOGLE_CLIENT_ID and restart.") : button);
     }
 
     @Override

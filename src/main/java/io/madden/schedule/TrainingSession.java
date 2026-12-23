@@ -1,6 +1,8 @@
 package io.madden.schedule;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.LocalDateTime;
 
 @Entity
@@ -10,14 +12,22 @@ public class TrainingSession {
 
     @Id @GeneratedValue private Long id;
     private String title;
-    @Enumerated(EnumType.STRING) private Type type;
+    @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) private Type type;
     private String trainerEmail;
     /** Local gym time (Nairobi), so no time-zone conversion is needed on screen. */
     private LocalDateTime startTime;
     private LocalDateTime endTime;
     private int capacity;
     private String room;
-    @Enumerated(EnumType.STRING) private Status status = Status.SCHEDULED;
+    @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) private Status status = Status.SCHEDULED;
+    /** 0 means the session is included in the membership. */
+    @Column(nullable = false, columnDefinition = "integer default 0")
+    private int priceKes;
+    private String seriesId;
+    public String getSeriesId() { return seriesId; }
+    void setSeriesId(String seriesId) { this.seriesId = seriesId; }
+    public int getPriceKes() { return priceKes; }
+    public void setPriceKes(int priceKes) { this.priceKes = priceKes; }
 
     protected TrainingSession() {}
     public TrainingSession(String title, Type type, String trainerEmail, LocalDateTime startTime,

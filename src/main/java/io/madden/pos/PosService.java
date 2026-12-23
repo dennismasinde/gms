@@ -35,6 +35,16 @@ public class PosService {
         return sale;
     }
 
+    public record Shift(long totalKes, int receipts) {}
+
+    /** What this cashier has sold today: paid sales only. */
+    public Shift shift(String cashier) {
+        var zone = java.time.ZoneId.of("Africa/Nairobi");
+        var since = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant();
+        var mine = sales.findByCashierAndCreatedAtAfter(cashier, since).stream().filter(PosSale::isPaid).toList();
+        return new Shift(mine.stream().mapToLong(PosSale::getTotalKes).sum(), mine.size());
+    }
+
     /** The money is already taken, so stock may go negative and show up for follow-up. */
     @Transactional
     public void markPaid(Long saleId) {

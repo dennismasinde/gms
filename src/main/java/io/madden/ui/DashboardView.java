@@ -25,7 +25,8 @@ public class DashboardView extends VerticalLayout {
 
     public DashboardView(MemberRepository members, SubscriptionRepository subscriptions,
             CheckInLogRepository checkIns, ProductRepository products, EquipmentRepository equipment,
-            PaymentRepository payments, PosSaleRepository sales, RetentionService retention, CurrentRole current) {
+            PaymentRepository payments, PosSaleRepository sales, RetentionService retention, CurrentRole current,
+            io.madden.reminders.ReminderRepository reminders) {
         var today = LocalDate.now(NAIROBI);
         var midnight = today.atStartOfDay(NAIROBI).toInstant();
 
@@ -68,12 +69,12 @@ public class DashboardView extends VerticalLayout {
                 expired = counts.getOrDefault(SubscriptionStatus.EXPIRED, 0), frozen = counts.getOrDefault(SubscriptionStatus.FROZEN, 0);
 
         var kpis = Ui.grid(
-                Ui.kpi("Monthly recurring revenue", kes(Math.round(mrr)), "Paid-up plans, not day passes"),
-                Ui.kpi("Collected today", kes(collected), split),
-                Ui.kpi("Shop sales today", kes(retail), "Supplements, drinks and merch"),
-                Ui.kpi("Active members", String.valueOf(active), checkIns.countByGrantedTrueAndCheckInTimeAfter(midnight) + " check-ins today"),
-                Ui.kpi("Expiring members", String.valueOf(expiring), "Within 3 days"),
-                Ui.kpi("Expired members", String.valueOf(expired), "Overdue"));
+                Ui.kpi("Monthly recurring revenue", kes(Math.round(mrr)), "Paid-up plans, not day passes", "gold"),
+                Ui.kpi("Collected today", kes(collected), split, "gold"),
+                Ui.kpi("Shop sales today", kes(retail), "Supplements, drinks and merch", "info"),
+                Ui.kpi("Active members", String.valueOf(active), checkIns.countByGrantedTrueAndCheckInTimeAfter(midnight) + " check-ins today", "ok"),
+                Ui.kpi("Expiring members", String.valueOf(expiring), "Within 3 days", "warn"),
+                Ui.kpi("Expired members", String.valueOf(expired), "Overdue", "bad"));
 
         var labels = months.keySet().stream().map(m -> m.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH)).toList();
         var revenue = Ui.card("Revenue, last six months", Charts.bars(labels, new ArrayList<>(months.values())));
@@ -84,7 +85,8 @@ public class DashboardView extends VerticalLayout {
 
         var alerts = new Div();
         for (var p : products.findAll()) if (p.isActive() && p.isLowStock())
-            alerts.add(alert("LOW STOCK", "bad", p.getName() + " · " + p.getStockQty() + " left", "Restock", InventoryView.class));
+            alerts.add(alertGo(p.getStockQty() == 0 ? "OUT OF STOCK" : "LOW STOCK", "bad", p.getName() + " · " + p.getStockQty() + " left", "Restock",
+                    ui -> ui.navigate(InventoryView.class, com.vaadin.flow.router.QueryParameters.simple(Map.of("restock", String.valueOf(p.getId()))))));
         for (var m : equipment.findAll()) if (!m.getStatus().equals("OPERATIONAL"))
             alerts.add(alert(m.getStatus().replace('_', ' '), m.getStatus().equals("OUT_OF_ORDER") ? "bad" : "warn",
                     m.getName() + (m.getFaultNotes() == null ? "" : " · " + m.getFaultNotes()), "View", EquipmentView.class));
@@ -98,14 +100,20 @@ public class DashboardView extends VerticalLayout {
         var recent = new Grid<Payment>();
         var time = DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(NAIROBI);
         recent.addColumn(p -> p.getMember() != null ? p.getMember().getFullName() : "Walk-in customer").setHeader("Name");
-        recent.addColumn(p -> p.getSale() != null ? "Shop sale" : p.getPlan().getName()).setHeader("Type");
+        recent.addColumn(p -> p.getSale() != null ? "Shop sale" : p.getBooking() != null ? "Class booking" : p.getPlan().getName()).setHeader("Type");
         recent.addColumn(p -> kes(p.getAmountKes())).setHeader("Amount");
         recent.addColumn(p -> channel(p.getChannel())).setHeader("Paid with");
         recent.addColumn(p -> time.format(p.getPaidAt())).setHeader("When");
         recent.setItems(payments.findTop8ByStatusOrderByPaidAtDesc(Payment.Status.COMPLETED));
         recent.setAllRowsVisible(true);
 
-        add(kpis, top, middle, Ui.card("Recent payments", recent));
+        var sent = new Div();
+        for (var r : reminders.findTop5ByOrderByCreatedAtDesc())
+            sent.add(new Div(new Span(time.format(r.getCreatedAt()) + " · " + r.getMember().getFullName() + " · "
+                    + r.getKind().name().replace("EXPIRY_", "expiry reminder, ") + " · "), r.isRead() ? Ui.badge("Seen", "ok") : Ui.badge("Unread", "warn")));
+        if (sent.getChildren().findAny().isEmpty()) sent.add(new Span("No reminders sent yet."));
+        kpis.getStyle().set("width", "100%");
+        add(Ui.pageHeader(current.get() == Role.MANAGER ? "Manager Dashboard" : "Owner Dashboard", "Revenue, membership health and floor operations at a glance."), kpis, top, middle, Ui.card("Recent payments", recent), Ui.card("Expiry reminders sent", sent));
     }
 
     private static String channel(String raw) {
@@ -117,6 +125,15 @@ public class DashboardView extends VerticalLayout {
     }
 
     private static String kes(long amount) { return String.format("KES %,d", amount); }
+
+    private static Div alertGo(String badge, String kind, String text, String action,
+            java.util.function.Consumer<com.vaadin.flow.component.UI> go) {
+        var row = new Div(Ui.badge(badge, kind), new Span(text));
+        row.addClassName("gms-alert");
+        row.getChildren().skip(1).findFirst().ifPresent(c -> c.getElement().getStyle().set("flex", "1"));
+        row.add(new Button(action, e -> e.getSource().getUI().ifPresent(go)));
+        return row;
+    }
 
     private static Div alert(String badge, String kind, String text, String action, Class<? extends Component> target) {
         var row = new Div(Ui.badge(badge, kind), new Span(text));

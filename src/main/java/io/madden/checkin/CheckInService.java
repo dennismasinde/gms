@@ -2,6 +2,7 @@ package io.madden.checkin;
 
 import io.madden.domain.*;
 import io.madden.retention.Outreach;
+import io.madden.security.Role;
 import io.madden.retention.OutreachRepository;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -29,6 +30,24 @@ public class CheckInService {
     public List<Member> find(String text) {
         return members.findByQrToken(text).map(List::of)
                 .orElseGet(() -> members.findTop10ByFullNameContainingIgnoreCaseOrPhoneContaining(text, text));
+    }
+
+    /** One visit for an expired member. A reason is required and is kept permanently in the check-in log. */
+    @Transactional
+    public Result override(Long memberId, String by, Role role, String reason) {
+        if (role != Role.OWNER && role != Role.MANAGER) throw new IllegalStateException("Only a manager or owner can override.");
+        if (reason == null || reason.trim().length() < 10) throw new IllegalStateException("Give a reason of at least 10 characters.");
+        var m = members.findById(memberId).orElseThrow();
+        var today = LocalDate.now(ZoneId.of("Africa/Nairobi"));
+        var sub = subscriptions.findFirstByMemberOrderByEndDateDesc(m);
+        var status = sub.map(s -> s.statusOn(today)).orElse(SubscriptionStatus.EXPIRED);
+        if (status != SubscriptionStatus.EXPIRED) throw new IllegalStateException("Only an expired membership can be overridden.");
+        var previous = m.getLastVisit();
+        m.visit(today);
+        logs.save(CheckInLog.override(m, by, reason.trim()));
+        return new Result(m.getId(), status, true, m.getFullName(),
+                sub.map(s -> s.getPlan().getName()).orElse("No membership"),
+                sub.map(Subscription::getEndDate).orElse(null), m.getStreakDays(), previous);
     }
 
     @Transactional

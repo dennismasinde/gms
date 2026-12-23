@@ -3,7 +3,11 @@ package io.madden.payment;
 import io.madden.domain.*;
 import io.madden.pos.PosSale;
 import io.madden.pos.PosService;
+import io.madden.schedule.Booking;
+import io.madden.schedule.ScheduleService;
+import io.madden.security.Role;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Locale;
@@ -27,12 +31,13 @@ public class PaymentService {
     private final TransactionTemplate tx;
     private final boolean simulated;
     private final PosService pos;
+    private final ScheduleService schedule;
 
     PaymentService(PesapalClient pesapal, PaymentRepository payments, MemberRepository members,
             MembershipPlanRepository plans, SubscriptionRepository subscriptions,
             PlatformTransactionManager manager, Environment env,
-            PosService pos, @Value("${pesapal.consumer-key:}") String key) {
-        this.pos = pos;
+            PosService pos, ScheduleService schedule, @Value("${pesapal.consumer-key:}") String key) {
+        this.pos = pos; this.schedule = schedule;
         this.pesapal = pesapal; this.payments = payments; this.members = members;
         this.plans = plans; this.subscriptions = subscriptions;
         this.tx = new TransactionTemplate(manager);
@@ -44,6 +49,13 @@ public class PaymentService {
                 members.findById(memberId).orElseThrow(), plans.findById(planId).orElseThrow()));
         var m = p.getMember();
         return submit(p, m.getFullName(), m.getEmail(), m.getPhone(), p.getPlan().getName() + " membership");
+    }
+
+    /** Payment for a place held on a class or personal training session. */
+    public Checkout startBooking(Booking booking) {
+        var p = payments.save(new Payment("GYM-" + UUID.randomUUID().toString().substring(0, 12), booking));
+        var m = booking.getMember();
+        return submit(p, m.getFullName(), m.getEmail(), m.getPhone(), booking.getSession().getTitle() + " booking");
     }
 
     public Checkout startSale(PosSale sale, String phone) {
@@ -66,6 +78,22 @@ public class PaymentService {
             payments.save(p);
             throw e;
         }
+    }
+
+    /** Cash taken at the desk. Owners and managers only, with a receipt number kept for the audit trail. */
+    public void recordCash(Long memberId, Long planId, String by, Role role, String receipt) {
+        if (role != Role.OWNER && role != Role.MANAGER) throw new IllegalStateException("Only a manager or owner can record cash.");
+        var member = members.findById(memberId).orElseThrow();
+        var plan = plans.findById(planId).orElseThrow();
+        if (!plan.isActive()) throw new IllegalStateException("That plan is no longer on sale.");
+        if (payments.existsByMemberAndChannelAndPaidAtAfter(member, "Cash", Instant.now().minusSeconds(120)))
+            throw new IllegalStateException("A cash payment was just recorded for this member. Check before recording another.");
+        tx.executeWithoutResult(t -> {
+            var p = payments.save(new Payment("CASH-" + UUID.randomUUID().toString().substring(0, 12), member, plan));
+            p.setChannel("Cash");
+            p.setRecordedBy(by, receipt);
+            activate(p, "CASH");
+        });
     }
 
     public Payment.Status status(String reference) {
@@ -108,6 +136,11 @@ public class PaymentService {
     }
 
     private void activate(Payment p, String code) {
+        if (p.getBooking() != null) {
+            schedule.confirmPaid(p.getBooking().getId());
+            p.finish(Payment.Status.COMPLETED, code);
+            return;
+        }
         if (p.getSale() != null) {
             pos.markPaid(p.getSale().getId());
             p.finish(Payment.Status.COMPLETED, code);

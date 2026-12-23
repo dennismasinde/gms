@@ -17,6 +17,11 @@ public class Member {
 
     private String emergencyContact;
     private String fitnessGoal;
+    private Instant consentAt;
+    /** Records that the member accepted the health declaration and gym rules. */
+    public void setStreakDays(int days) { streakDays = days; }
+    public void consent() { consentAt = Instant.now(); }
+    public Instant getConsentAt() { return consentAt; }
     public String getEmergencyContact() { return emergencyContact; }
     public String getFitnessGoal() { return fitnessGoal; }
     public void setFullName(String v) { fullName = v; }

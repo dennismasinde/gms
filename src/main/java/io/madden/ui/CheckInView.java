@@ -3,11 +3,14 @@ package io.madden.ui;
 import com.vaadin.flow.component.Key;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.button.ButtonVariant;
+import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.router.Route;
 import io.madden.checkin.CheckInService;
@@ -28,12 +31,14 @@ public class CheckInView extends VerticalLayout {
     private final PaymentService payments;
     private final MembershipPlanRepository plans;
     private final CheckInLogRepository logs;
+    private final CurrentRole current;
     private final Div results = new Div();
     private final Div stream = new Div();
 
     public CheckInView(CheckInService service, PaymentService payments, MembershipPlanRepository plans,
-            CheckInLogRepository logs, ProductRepository products, PosService pos, CurrentRole current) {
-        this.service = service; this.payments = payments; this.plans = plans; this.logs = logs;
+            CheckInLogRepository logs, ProductRepository products, PosService pos, CurrentRole current,
+            CategoryRepository categories) {
+        this.service = service; this.payments = payments; this.plans = plans; this.logs = logs; this.current = current;
         var search = new TextField();
         search.setPlaceholder("Scan a pass, or type a name or phone");
         search.setPrefixComponent(VaadinIcon.SEARCH.create());
@@ -42,19 +47,33 @@ public class CheckInView extends VerticalLayout {
         search.addKeyPressListener(Key.ENTER, e -> search(search.getValue().trim()));
         var register = new Button("Walk-in registration", VaadinIcon.PLUS.create(),
                 e -> UI.getCurrent().navigate(MembersView.class));
-        var top = new Div(search, register);
+        var scan = new Button("Scan", VaadinIcon.CAMERA.create(), e -> openScanner());
+        var top = new Div(search, scan, register);
         top.getStyle().set("display", "flex").set("gap", "0.75rem").set("width", "100%");
 
         results.add(new Span("Ready. A USB scanner types the code and presses Enter for you."));
         stream.addClassName("gms-stream");
         var left = new Div(Ui.card("Check-in terminal", results));
         left.addClassName("gms-stack");
-        var right = new Div(new PosPanel(products, pos, payments, current));
+        var right = new Div(new PosPanel(products, categories, pos, payments, current));
         right.addClassName("gms-stack");
         var split = new Div(left, right);
         split.addClassName("gms-split");
         add(top, split, Ui.card("Recent check-ins", stream));
         refreshStream();
+    }
+
+    private void openScanner() {
+        var dialog = new Dialog();
+        dialog.setHeaderTitle("Scan a member pass");
+        var scanner = new QrScanner(code -> { dialog.close(); search(code); }, () -> {
+            dialog.close();
+            Notification.show("The camera is not available. Allow camera access, and use https or localhost.");
+        });
+        dialog.add(scanner);
+        dialog.getFooter().add(new Button("Close", e -> dialog.close()));
+        dialog.addOpenedChangeListener(e -> { if (!e.isOpened()) scanner.stop(); });
+        dialog.open();
     }
 
     private void search(String text) {
@@ -72,11 +91,14 @@ public class CheckInView extends VerticalLayout {
         }
     }
 
-    private void show(Long memberId) {
-        var r = service.checkIn(memberId);
+    private void show(Long memberId) { render(service.checkIn(memberId)); }
+
+    private void render(CheckInService.Result r) {
+        var memberId = r.memberId();
         var today = LocalDate.now(NAIROBI);
-        var kind = !r.granted() ? "bad" : r.status() == SubscriptionStatus.EXPIRING ? "warn" : "ok";
+        var kind = !r.granted() ? "bad" : (r.status() == SubscriptionStatus.EXPIRING || r.status() == SubscriptionStatus.EXPIRED) ? "warn" : "ok";
         var title = !r.granted() ? "ACCESS BLOCKED · " + r.status()
+                : r.status() == SubscriptionStatus.EXPIRED ? "ACCESS GRANTED · MANAGER OVERRIDE"
                 : r.status() == SubscriptionStatus.EXPIRING ? "ACCESS GRANTED · EXPIRING SOON" : "ACCESS GRANTED";
         var box = new Div(new Div(title));
         box.getChildren().findFirst().ifPresent(c -> c.getElement().getClassList().add("gms-decision__title"));
@@ -96,9 +118,33 @@ public class CheckInView extends VerticalLayout {
             actions.getStyle().set("display", "flex").set("gap", "0.5rem").set("flex-wrap", "wrap");
             for (var plan : plans.findByActiveTrueOrderByPriceKes())
                 actions.add(new Button(plan.getName() + " · KES " + plan.getPriceKes(), e -> pay(memberId, plan)));
+            if (!r.granted() && r.status() == SubscriptionStatus.EXPIRED
+                    && (current.get() == Role.OWNER || current.get() == Role.MANAGER))
+                actions.add(new Button("Manager override", e -> override(memberId)));
             results.add(actions);
         }
         refreshStream();
+    }
+
+    private void override(Long memberId) {
+        var dialog = new Dialog();
+        dialog.setHeaderTitle("Manager override");
+        var reason = new TextArea("Reason (kept permanently in the audit log)");
+        reason.setWidthFull();
+        dialog.add(new Span("This lets the member in for one visit. Their renewal is still due."), reason);
+        var confirm = new Button("Grant one visit", e -> {
+            try {
+                var r = service.override(memberId, current.email(), current.get(), reason.getValue());
+                dialog.close();
+                render(r);
+                refreshStream();
+            } catch (IllegalStateException ex) {
+                Notification.show(ex.getMessage());
+            }
+        });
+        confirm.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(new Button("Cancel", e -> dialog.close()), confirm);
+        dialog.open();
     }
 
     private static Div row(String label, String value) {

@@ -22,6 +22,7 @@ public class PosSale {
         this.totalKes = lines.stream().mapToInt(l -> l.qty() * l.priceKes()).sum();
     }
     public Long getId() { return id; }
+    public String getCashier() { return cashier; }
     public List<SaleLine> getLines() { return lines; }
     public int getTotalKes() { return totalKes; }
     public String getMethod() { return method; }
